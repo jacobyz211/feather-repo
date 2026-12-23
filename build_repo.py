@@ -129,6 +129,62 @@ def iso_date(value, fallback_ts=None) -> str:
     return ""
 
 
+def iso_from_ts(ts) -> str:
+    """Unix timestamp (seconds) -> 2026-12-22T20:16:28Z."""
+    if ts in (None, ""):
+        return ""
+    try:
+        return datetime.fromtimestamp(int(float(ts)), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (ValueError, OverflowError, OSError, TypeError):
+        return ""
+
+
+def to_iso_timestamp(value, fallback_ts=None) -> str:
+    """Normalise any upstream date to ISO 8601 UTC with a time component.
+
+    Feather parses a bare "YYYY-MM-DD" as UTC midnight and renders it in the
+    device's local timezone, so in US timezones the date shows one day early
+    (e.g. 2026-11-19 -> "November 18"). A full timestamp with an explicit time
+    (like the working TwitchUnblock repo uses) fixes that. When upstream only
+    gives a date we anchor it at 12:00 UTC so it stays on the same calendar day
+    across US/European timezones.
+    """
+    s = str(value or "").strip()
+    if not s:
+        return iso_from_ts(fallback_ts)
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        return s + "T12:00:00Z"
+    if re.match(r"^\d{4}-\d{2}-\d{2}[T ]", s):
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            pass
+    if re.match(r"^\d{9,}(\.\d+)?$", s):
+        return iso_from_ts(s)
+    return iso_from_ts(fallback_ts)
+
+
+def moe_timestamp(last_updated, last_modified=None) -> str:
+    """Exact release/update timestamp for a Moe app.
+
+    Moe's site shows `last_updated` as the release date. When the unix
+    `last_modified` timestamp falls on that same calendar day (UTC), use its
+    exact time so Feather renders the same date as the website. A handful of
+    old migrated rows have a `last_modified` on a different day; for those keep
+    the website's `last_updated` date and anchor at midday UTC.
+    """
+    d = iso_date(last_updated)
+    ts = iso_from_ts(last_modified)
+    if ts and (not d or ts[:10] == d):
+        return ts
+    if d:
+        return d + "T12:00:00Z"
+    return ts
+
+
 def abs_moe_url(url: str) -> str:
     url = _unescape_all((url or "").strip())
     if not url:
@@ -166,7 +222,7 @@ def card_from_api(app: dict) -> dict:
         "iconURL": icon,
         "description": str(desc).strip(),
         "size": parse_size(app.get("file_size")),
-        "date": iso_date(app.get("last_updated"), app.get("last_modified")),
+        "date": moe_timestamp(app.get("last_updated"), app.get("last_modified")),
     }
 
 
@@ -226,7 +282,7 @@ def parse_moe_cards(page: str):
             "iconURL": icon,
             "description": desc,
             "size": parse_size(" ".join(size_m.groups())) if size_m else None,
-            "date": iso_date(attr("data-updated")),
+            "date": moe_timestamp(attr("data-updated"), attr("data-modified")),
         })
     return cards
 
@@ -318,9 +374,11 @@ def slim_fastsign(app):
         return None
 
     version = app.get("version") or first.get("version") or "1.0"
-    date = iso_date(app.get("versionDate") or app.get("date") or first.get("date"), app.get("fullDate"))
-    if not date:
-        date = "1970-01-01"
+    date = (
+        to_iso_timestamp(app.get("versionDate") or app.get("date"), app.get("fullDate"))
+        or to_iso_timestamp(first.get("date"))
+        or "1970-01-01T12:00:00Z"
+    )
 
     entry = {
         "name": app.get("name") or "Untitled",
@@ -362,7 +420,7 @@ def main():
 
     print("fetching moe...")
     moe_cards = fetch_moe()
-    today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT12:00:00Z")
     # If an entry has no usable date, use the newest Moe date as a sane fallback
     # rather than a hardcoded date that would look wrong in Feather.
     newest_moe = max((c["date"] for c in moe_cards if c["date"]), default=today)

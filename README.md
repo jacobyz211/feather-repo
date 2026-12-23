@@ -17,13 +17,27 @@ Moe entries show `Moe` as the developer; duplicates of fastsign names get a `(Mo
 ## Auto-updates
 
 `repo.json` is rebuilt automatically by GitHub Actions
-(`.github/workflows/refresh.yml`) **every 6 hours**, and on demand via
+(`.github/workflows/refresh.yml`) **every hour**, and on demand via
 **Actions → Refresh repo.json → Run workflow** or any push that touches
 `build_repo.py`. If the data changed, the workflow commits the new `repo.json`
 to `main` and GitHub Pages redeploys it within a few minutes.
 
-Feather caches imported sources locally — after an upstream refresh, pull-to-refresh
-or re-import the source in Feather to see newly added apps.
+Feather caches imported sources locally (and GitHub Pages allows a 10-minute HTTP
+cache), so after an upstream refresh, pull-to-refresh on Feather's Sources screen
+(or force-quit and reopen Feather) to see newly added apps.
+
+## Dates
+
+- Dates are written as full ISO 8601 UTC timestamps, e.g. `2026-12-22T20:16:28Z`,
+  matching the format used by working Feather repos. This matters because Feather
+  parses a bare `YYYY-MM-DD` as UTC midnight and renders it in local time, which
+  makes the date appear one day early in US timezones.
+- **Moe apps** use Moe's exact `last_modified` release timestamp whenever it falls on
+  the same day as the `last_updated` date shown on Moe's website (232 of 242 apps).
+  The remaining old migrated rows keep the website's `last_updated` date anchored at
+  `12:00:00Z`.
+- **fastsign apps** only publish a calendar date upstream, so they are anchored at
+  `12:00:00Z` to keep the same calendar day in US/European timezones.
 
 ## Why it still loads fast
 
@@ -69,8 +83,9 @@ git commit -am "Refresh apps" && git push
 
 - **Moe's catalog** is read from the JSON endpoint Moe's own site uses
   (`/api/apps`), which includes every enabled app, version, bundle ID, icon,
-  description, size, and `last_updated` date. If the API is unavailable the script
-  falls back to scraping the catalog pages (including the newer card markup).
+  description, size, and exact `last_modified` / `last_updated` release dates. If
+  the API is unavailable the script falls back to scraping the catalog pages
+  (including the newer card markup).
 - **Google Drive links** from Moe are rewritten to
   `https://drive.usercontent.google.com/download?id=…&export=download&confirm=t`.
   The old `drive.google.com/uc` links redirect to `usercontent` *without* `confirm=t`,

@@ -2,8 +2,8 @@ name: Refresh repo.json
 
 on:
   schedule:
-    # Rebuild from fastsign.dev + Moe's App Hub every 6 hours.
-    - cron: "0 */6 * * *"
+    # Rebuild from fastsign.dev + Moe's App Hub every hour.
+    - cron: "15 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
